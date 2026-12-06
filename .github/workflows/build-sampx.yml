@@ -1,0 +1,65 @@
+name: Build sampx.asi
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2025-vs2026
+
+    steps:
+      - name: Checkout sampx
+        uses: actions/checkout@v4
+        with:
+          repository: AufaaaQ/sampx-plugins
+          ref: 140108a2b7558b086c0328719217047de4e9e01a
+          path: sampx
+
+      - name: Checkout plugin-sdk
+        uses: actions/checkout@v4
+        with:
+          repository: DK22Pac/plugin-sdk
+          ref: 15f15b60bbf74c106e1b496ff92c98764abf4605
+          path: plugin-sdk
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Generate plugin-sdk solution
+        shell: cmd
+        run: |
+          set PLUGIN_SDK_DIR=%GITHUB_WORKSPACE%\plugin-sdk
+          cd /d "%GITHUB_WORKSPACE%\plugin-sdk"
+          "tools\generate\Visual Studio.bat"
+
+      - name: Build plugin-sdk (Release, Win32)
+        shell: cmd
+        run: |
+          set PLUGIN_SDK_DIR=%GITHUB_WORKSPACE%\plugin-sdk
+          cd /d "%GITHUB_WORKSPACE%\plugin-sdk"
+          msbuild plugin.slnx /property:Configuration=Release /property:Platform="Mixed Platforms" /target:plugin_sa /m /verbosity:minimal
+          if not exist "output\lib\Plugin.lib" exit /b 1
+          dir "output\lib"
+
+      - name: Configure sampx
+        shell: pwsh
+        run: |
+          cmake -S sampx/client -B sampx/client/build -A Win32 -DPLUGIN_SDK_DIR="$env:GITHUB_WORKSPACE/plugin-sdk"
+
+      - name: Build sampx
+        shell: pwsh
+        run: |
+          cmake --build sampx/client/build --config Release --parallel
+
+      - name: Show result
+        shell: pwsh
+        run: |
+          Get-Item sampx/client/build/Release/sampx.asi | Format-List FullName,Length,LastWriteTime
+          Get-FileHash sampx/client/build/Release/sampx.asi -Algorithm SHA256 | Format-List
+
+      - name: Upload sampx.asi
+        uses: actions/upload-artifact@v4
+        with:
+          name: sampx-asi
+          path: sampx/client/build/Release/sampx.asi
+          if-no-files-found: error
